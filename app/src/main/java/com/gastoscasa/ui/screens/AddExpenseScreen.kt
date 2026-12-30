@@ -3,6 +3,7 @@ package com.gastoscasa.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,8 @@ import com.gastoscasa.ui.components.TopBar
 import com.gastoscasa.ui.friendly
 import com.gastoscasa.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,15 +60,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import com.gastoscasa.data.RecurringRepository
 import com.gastoscasa.domain.Frequency
 import com.gastoscasa.domain.Recurrence
@@ -118,8 +120,24 @@ class AddExpenseViewModel @Inject constructor(
     private val _state = MutableStateFlow(AddExpenseState(paidBy = me))
     val state = _state.asStateFlow()
 
-    init {
-        viewModelScope.launch {
+    private var loadJob: Job? = null
+
+    init { load() }
+
+    /** Empieza el alta de un gasto recurrente, con miembros y categorías recién cargados. */
+    fun startRecurring() {
+        _state.value = AddExpenseState(paidBy = me, repeat = true)
+        load()
+    }
+
+    fun clearForm() {
+        loadJob?.cancel()
+        _state.value = AddExpenseState(paidBy = me)
+    }
+
+    private fun load() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             runCatching {
                 val g = async { repo.group(groupId) }
                 val c = async { repo.categories(groupId) }
@@ -152,14 +170,13 @@ class AddExpenseViewModel @Inject constructor(
                         )
                     }
                 }
-            }.onFailure { e -> _state.update { it.copy(loading = false, error = e.friendly()) } }
+            }.onFailure { e -> if (e !is CancellationException) _state.update { it.copy(loading = false, error = e.friendly()) } }
         }
     }
 
     fun setDescription(v: String) = _state.update { it.copy(description = v.take(120)) }
     fun setAmount(v: String) = _state.update { it.copy(amount = v.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(12)) }
     fun setCategory(id: String) = _state.update { it.copy(categoryId = if (it.categoryId == id) null else id) }
-    fun setRepeat(v: Boolean) = _state.update { it.copy(repeat = v) }
     fun setFrequency(f: Frequency) = _state.update { it.copy(frequency = f) }
     fun setStart(d: LocalDate) = _state.update { it.copy(startDate = d) }
     fun setEnd(d: LocalDate) = _state.update { it.copy(endDate = d) }
@@ -258,55 +275,11 @@ fun AddExpenseScreen(onBack: () -> Unit, vm: AddExpenseViewModel = hiltViewModel
                         style = MaterialTheme.typography.labelMedium, color = AppColors.Muted,
                     )
                 }
-            } else AppCard(Modifier.fillMaxWidth()) {
-                Text(if (vm.mode == ExpenseFormMode.EDIT_RECURRING) "Importe de cada vez (€)" else "Importe (€)", color = AppColors.Muted)
-                AppTextField(s.amount, vm::setAmount, "0,00", keyboardType = KeyboardType.Decimal)
-                Spacer(Modifier.height(8.dp))
-                Text("Descripción", color = AppColors.Muted)
-                AppTextField(s.description, vm::setDescription, "Compra Mercadona, luz…")
-                Spacer(Modifier.height(6.dp))
-                Text("📅 Fecha y hora: se guardan automáticamente", style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
-            }
+            } else AmountCard(s, vm)
 
-            if (vm.mode == ExpenseFormMode.NEW || vm.mode == ExpenseFormMode.EDIT_RECURRING) RepeatSection(s, vm)
+            if (vm.mode == ExpenseFormMode.EDIT_RECURRING) RepeatSection(s, vm)
 
-            if (!confirming) {
-
-            Text("Categoría", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.categories.forEach { c -> SelectChip(c.name, s.categoryId == c.id, { vm.setCategory(c.id) }, leading = c.icon) }
-            }
-            if (s.categories.isEmpty()) Text("Este grupo no tiene categorías (créalas en la pestaña Categ.)", color = AppColors.Muted)
-
-            if (g != null) {
-                Text("Pagado por", style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    g.members.forEach { m -> SelectChip(m.name, s.paidBy == m.userId, { vm.setPaidBy(m.userId) }) }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dividir entre", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    SelectChip(if (s.participants.size == g.members.size) "Solo yo" else "Todos", false, vm::selectAll)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    g.members.forEach { m -> SelectChip(m.name, m.userId in s.participants, { vm.toggleParticipant(m.userId) }, leading = if (m.userId in s.participants) "✓" else null) }
-                }
-                val cents = Money.parse(s.amount)
-                if (cents != null && s.participants.isNotEmpty()) {
-                    val ordered = g.members.map { it.userId }.filter { it in s.participants }
-                    val split = SplitCalculator.equalSplit(cents, ordered)
-                    AppCard(Modifier.fillMaxWidth(), padding = 14.dp) {
-                        Text("Reparto", style = MaterialTheme.typography.titleMedium)
-                        split.forEach { sp ->
-                            Row {
-                                Text(g.memberName(sp.userId), Modifier.weight(1f))
-                                Text(Fmt.money(sp.shareCents))
-                            }
-                        }
-                    }
-                }
-            }
-            }
+            if (!confirming) ExpenseFields(s, vm)
             ErrorBanner(s.error)
             Spacer(Modifier.height(8.dp))
         }
@@ -317,7 +290,6 @@ fun AddExpenseScreen(onBack: () -> Unit, vm: AddExpenseViewModel = hiltViewModel
                     vm.mode == ExpenseFormMode.EDIT_EXPENSE -> "Guardar cambios"
                     vm.mode == ExpenseFormMode.EDIT_RECURRING -> "Guardar recurrencia"
                     confirming -> "Apuntar gasto"
-                    s.repeat -> if (s.startDate == LocalDate.now()) "Guardar y apuntar el primero" else "Programar gasto"
                     else -> "Guardar gasto"
                 },
                 { vm.save(onBack) },
@@ -327,27 +299,108 @@ fun AddExpenseScreen(onBack: () -> Unit, vm: AddExpenseViewModel = hiltViewModel
 }
 
 
-/** Interruptor «Repetir» con frecuencia, inicio y fin. */
+/** Importe y descripción. */
+@Composable
+private fun AmountCard(s: AddExpenseState, vm: AddExpenseViewModel) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Text(if (s.repeat) "Importe de cada vez (€)" else "Importe (€)", color = AppColors.Muted)
+        AppTextField(s.amount, vm::setAmount, "0,00", keyboardType = KeyboardType.Decimal)
+        Spacer(Modifier.height(8.dp))
+        Text("Descripción", color = AppColors.Muted)
+        AppTextField(s.description, vm::setDescription, if (s.repeat) "Alquiler, luz, internet…" else "Compra Mercadona, luz…")
+        if (!s.repeat) {
+            Spacer(Modifier.height(6.dp))
+            Text("📅 Fecha y hora: se guardan automáticamente", style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
+        }
+    }
+}
+
+/** Categoría, quién paga y entre quién se divide. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.ExpenseFields(s: AddExpenseState, vm: AddExpenseViewModel) {
+    val g = s.group
+    Text("Categoría", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        s.categories.forEach { c -> SelectChip(c.name, s.categoryId == c.id, { vm.setCategory(c.id) }, leading = c.icon) }
+    }
+    if (s.categories.isEmpty()) Text("Este grupo no tiene categorías (créalas en la sección Categorías)", color = AppColors.Muted)
+
+    if (g != null) {
+        Text("Pagado por", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            g.members.forEach { m -> SelectChip(m.name, s.paidBy == m.userId, { vm.setPaidBy(m.userId) }) }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Dividir entre", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            SelectChip(if (s.participants.size == g.members.size) "Solo yo" else "Todos", false, vm::selectAll)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            g.members.forEach { m -> SelectChip(m.name, m.userId in s.participants, { vm.toggleParticipant(m.userId) }, leading = if (m.userId in s.participants) "✓" else null) }
+        }
+        val cents = Money.parse(s.amount)
+        if (cents != null && s.participants.isNotEmpty()) {
+            val ordered = g.members.map { it.userId }.filter { it in s.participants }
+            val split = SplitCalculator.equalSplit(cents, ordered)
+            AppCard(Modifier.fillMaxWidth(), padding = 14.dp) {
+                Text("Reparto", style = MaterialTheme.typography.titleMedium)
+                split.forEach { sp ->
+                    Row {
+                        Text(g.memberName(sp.userId), Modifier.weight(1f))
+                        Text(Fmt.money(sp.shareCents))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Botón que abre, en la sección Recurrentes, el alta de un gasto recurrente. */
+@Composable
+fun NewRecurringCard(onCreated: () -> Unit, vm: AddExpenseViewModel = hiltViewModel()) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf(false) }
+    // Al abrir (o si Android recreó la pantalla con el alta abierta) se empieza un formulario limpio.
+    LaunchedEffect(open) { if (open && !s.repeat) vm.startRecurring() }
+    if (!open) {
+        PrimaryButton("Nuevo gasto recurrente", { open = true })
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Nuevo gasto recurrente", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { open = false; vm.clearForm() }, enabled = !s.saving) { Text("Cancelar", color = AppColors.Muted) }
+        }
+        if (s.loading || !s.repeat) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = AppColors.Ink) }
+            return@Column
+        }
+        AmountCard(s, vm)
+        RepeatSection(s, vm)
+        ExpenseFields(s, vm)
+        ErrorBanner(s.error)
+        if (s.saving) Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(color = AppColors.Ink) }
+        else PrimaryButton(
+            if (s.startDate == LocalDate.now()) "Guardar y apuntar el primero" else "Programar gasto",
+            { vm.save { open = false; vm.clearForm(); onCreated() } },
+            enabled = s.group != null,
+        )
+    }
+}
+
+/** Frecuencia, inicio y fin. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RepeatSection(s: AddExpenseState, vm: AddExpenseViewModel) {
     val editing = vm.mode == ExpenseFormMode.EDIT_RECURRING
     var picking by remember { mutableStateOf<String?>(null) } // "start" | "end"
     AppCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Repetir", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (editing) "Los cambios se aplican a las próximas veces" else "Te avisaremos para confirmar cada vez",
-                    style = MaterialTheme.typography.labelMedium, color = AppColors.Muted,
-                )
-            }
-            if (!editing) Switch(
-                checked = s.repeat, onCheckedChange = vm::setRepeat,
-                colors = SwitchDefaults.colors(checkedTrackColor = AppColors.Ink, checkedThumbColor = Color.White),
-            )
-        }
-        if (!s.repeat) return@AppCard
+        Text("Repetir", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (editing) "Los cambios se aplican a las próximas veces" else "Te avisaremos para confirmar cada vez",
+            style = MaterialTheme.typography.labelMedium, color = AppColors.Muted,
+        )
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Frequency.entries.forEach { f ->

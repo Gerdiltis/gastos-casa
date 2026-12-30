@@ -12,6 +12,7 @@ App Android privada para dividir gastos entre amigos (estilo Splitwise). Se inst
 - Crear un grupo, o unirse con un **código de invitación** (botón Compartir).
 - Gastos con importe, descripción y categoría. La fecha y la hora se guardan automáticamente.
 - Por defecto paga quien introduce el gasto (se puede cambiar). El reparto puede ser entre una persona o entre varias, y los céntimos sobrantes se reparten de uno en uno.
+- **Gastos recurrentes** (semanales, mensuales o anuales) en la sección Recurrentes del menú del grupo. En cada fecha, quien lo creó recibe un aviso para apuntarlo u omitirlo.
 - Categorías propias de cada grupo (emoji + color).
 - Saldos por persona y pagos sugeridos para saldar con el mínimo de transferencias. Botón **Registrar pago**.
 - **Archivar** los gastos cuando todas las deudas están a 0, sin borrar el grupo. Los gastos archivados se pueden consultar y siguen contando en las estadísticas.

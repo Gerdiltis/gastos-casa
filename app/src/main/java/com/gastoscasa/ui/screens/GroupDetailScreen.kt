@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,6 +76,7 @@ import com.gastoscasa.ui.components.PillTabs
 import com.gastoscasa.ui.components.PrimaryButton
 import com.gastoscasa.ui.components.SecondaryButton
 import com.gastoscasa.ui.components.SectionHeader
+import com.gastoscasa.ui.components.SectionMenu
 import com.gastoscasa.ui.components.SmartTipCard
 import com.gastoscasa.ui.components.TopBar
 import com.gastoscasa.ui.friendly
@@ -154,6 +156,8 @@ class GroupDetailViewModel @Inject constructor(
         action(if (accept) "Gasto apuntado" else "Repetición omitida") { recurringRepo.resolve(r.id, date, accept) }
     }
 
+    fun recurringCreated() { _state.update { it.copy(message = "Gasto recurrente creado") }; refresh() }
+
     fun stopRecurring(r: RecurringExpense) = action("Recurrencia detenida: no se apuntarán más") { recurringRepo.stop(r.id) }
 
     fun recordPayment(t: Transfer) = action("Pago registrado") {
@@ -183,6 +187,9 @@ class GroupDetailViewModel @Inject constructor(
     fun consumeMessage() = _state.update { it.copy(message = null) }
 }
 
+private val SECTIONS = listOf("Gastos", "Saldos", "Recurrentes", "Categorías", "Info")
+private const val RECURRING = 2
+
 @Composable
 fun GroupDetailScreen(
     onBack: () -> Unit,
@@ -198,13 +205,28 @@ fun GroupDetailScreen(
     val o = state.data
     val g = state.group
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val pending = o?.let { d -> state.recurring.filter { it.createdBy == d.me && it.isPending(LocalDate.now()) } }.orEmpty()
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         TopBar(
             g?.name ?: "Grupo", onBack = onBack,
             action = { if (g != null) CircleButton(Icons.Default.Add, "Nuevo gasto", { onAddExpense(vm.groupId) }) },
         )
         Box(Modifier.padding(horizontal = 20.dp)) {
-            PillTabs(listOf("Gastos", "Saldos", "Categ.", "Info"), tab, { tab = it })
+            SectionMenu(SECTIONS, tab, { tab = it }, badges = mapOf(RECURRING to pending.size))
+        }
+        // Fijos bajo el menú: dentro de la lista quedarían fuera de la vista al estar desplazada.
+        if (state.error != null || state.message != null) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ErrorBanner(state.error)
+                state.message?.let { msg ->
+                    Text(
+                        msg, color = AppColors.Ink,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(AppColors.Teal.copy(alpha = 0.18f)).padding(12.dp),
+                    )
+                }
+            }
         }
         PullToRefreshBox(state.refreshing, { vm.refresh(pull = true) }, Modifier.fillMaxSize()) {
             LazyColumn(
@@ -212,24 +234,15 @@ fun GroupDetailScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item { ErrorBanner(state.error) }
-                state.message?.let { msg ->
-                    item {
-                        Text(
-                            msg, color = AppColors.Ink,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(AppColors.Teal.copy(alpha = 0.18f)).padding(12.dp),
-                        )
-                    }
-                }
                 if (o == null || g == null) {
                     item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { if (state.loading) CircularProgressIndicator(color = AppColors.Ink) } }
                     return@LazyColumn
                 }
                 when (tab) {
-                    0 -> expensesTab(o, state, vm, onEditExpense, onRoute)
+                    0 -> expensesTab(o, state, vm, pending.size, { tab = RECURRING }, onEditExpense, onRoute)
                     1 -> balancesTab(o, state, vm)
-                    2 -> categoriesTab(o, state, vm)
+                    RECURRING -> recurringTab(o, state, pending, vm, onRoute)
+                    3 -> categoriesTab(o, state, vm)
                     else -> infoTab(o, state, vm, onBack)
                 }
             }
@@ -240,8 +253,10 @@ fun GroupDetailScreen(
 // ---------------------------------------------------------------- Gastos
 
 private fun LazyListScope.expensesTab(
-    o: Overview, state: GroupDetailState, vm: GroupDetailViewModel, onEdit: (String, String) -> Unit, onRoute: (String) -> Unit,
+    o: Overview, state: GroupDetailState, vm: GroupDetailViewModel, pending: Int, onPending: () -> Unit,
+    onEdit: (String, String) -> Unit, onRoute: (String) -> Unit,
 ) {
+    if (pending > 0) item { PendingNotice(pending, onPending) }
     item { ExpensesTabContent(o, state, vm, onEdit, onRoute) }
 }
 
@@ -258,9 +273,6 @@ private fun ExpensesTabContent(
     val myBalance = state.balances[o.me] ?: 0
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val today = LocalDate.now()
-        val pending = state.recurring.filter { it.createdBy == o.me && it.isPending(today) }
-        if (pending.isNotEmpty()) PendingRecurringCard(pending, state.busy, vm, onRoute)
         AppTextField(query, { query = it }, "Buscar gastos…", leading = { Icon(Icons.Default.Search, null, tint = AppColors.Muted) })
         PillTabs(listOf("Activos ${active.size}", "Archivados ${old.size}"), archived, { archived = it })
         CategoryFilterRow(o, categoryFilter) { categoryFilter = it }
@@ -278,15 +290,12 @@ private fun ExpensesTabContent(
             )
         }
         list.forEach { e -> ExpenseRow(e, o.categoryOf(e.categoryId)?.name ?: "", o, onClick = { selected = e }) }
-        if (archived == 0 && state.recurring.any { it.active }) {
-            RecurringSection(o, state.recurring.filter { it.active }, state.busy, vm, onRoute)
-        }
         if (archived == 0) {
             SmartTipCard(
                 "Tu situación",
                 when {
                     myBalance > 0 -> "Te deben ${Fmt.money(myBalance)} en este grupo."
-                    myBalance < 0 -> "Debes ${Fmt.money(-myBalance)} en este grupo. Mira la pestaña Saldos."
+                    myBalance < 0 -> "Debes ${Fmt.money(-myBalance)} en este grupo. Mira la sección Saldos."
                     else -> "Estás al día en este grupo. 🎉"
                 },
             )
@@ -551,6 +560,29 @@ private fun InfoTabContent(o: Overview, state: GroupDetailState, vm: GroupDetail
 
 // ---------------------------------------------------------------- Recurrentes
 
+private fun LazyListScope.recurringTab(
+    o: Overview, state: GroupDetailState, pending: List<RecurringExpense>, vm: GroupDetailViewModel, onRoute: (String) -> Unit,
+) {
+    if (pending.isNotEmpty()) item { PendingRecurringCard(pending, state.busy, vm, onRoute) }
+    item(key = "new-recurring") { NewRecurringCard(onCreated = vm::recurringCreated) }
+    val active = state.recurring.filter { it.active }
+    item {
+        if (active.isEmpty()) EmptyState("🔁", "No hay gastos recurrentes", "Alquiler, luz, internet… Te avisaremos para confirmar cada vez.")
+        else RecurringSection(o, active, state.busy, vm, onRoute)
+    }
+}
+
+/** Aviso de una línea en Gastos que lleva a Recurrentes. */
+@Composable
+private fun PendingNotice(count: Int, onClick: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth(), onClick = onClick, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (count == 1) "🔁 1 recurrente por confirmar" else "🔁 $count recurrentes por confirmar", Modifier.weight(1f))
+            Text("Ver", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 @Composable
 private fun PendingRecurringCard(pending: List<RecurringExpense>, busy: Boolean, vm: GroupDetailViewModel, onRoute: (String) -> Unit) {
     AppCard(Modifier.fillMaxWidth()) {
@@ -577,7 +609,7 @@ private fun RecurringSection(o: Overview, list: List<RecurringExpense>, busy: Bo
     var stopping by remember { mutableStateOf<RecurringExpense?>(null) }
     val g = o.groups.first()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionHeader("Recurrentes")
+        SectionHeader("Activos")
         list.forEach { r ->
             AppCard(Modifier.fillMaxWidth(), padding = 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

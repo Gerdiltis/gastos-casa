@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,16 +20,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +101,64 @@ fun TopBar(
     }
 }
 
+/** Menú desplegable de secciones: muestra la actual y, al tocarlo, todas. [badges]: índice -> número de avisos. */
+@Composable
+fun SectionMenu(
+    options: List<String>, selected: Int, onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier, badges: Map<Int, Int> = emptyMap(),
+) {
+    var open by remember { mutableStateOf(false) }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val menuWidth = maxWidth
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(AppColors.Ink)
+                .clickable(onClickLabel = "Cambiar de sección", role = Role.DropdownList) { open = true }
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(options[selected], Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+            // Avisos de las secciones que no se están viendo.
+            CountBadge(badges.filterKeys { it != selected }.values.sum())
+            Icon(
+                Icons.Default.KeyboardArrowDown, null, tint = Color.White,
+                modifier = Modifier.padding(start = 8.dp).size(22.dp).rotate(if (open) 180f else 0f),
+            )
+        }
+        DropdownMenu(
+            expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(menuWidth),
+            shape = RoundedCornerShape(22.dp), containerColor = AppColors.Card,
+        ) {
+            options.forEachIndexed { i, label ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            label, color = AppColors.Ink, style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = { open = false; onSelect(i) },
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CountBadge(badges[i] ?: 0)
+                            if (i == selected) Icon(Icons.Default.Check, "Sección actual", tint = AppColors.Ink, modifier = Modifier.padding(start = 8.dp).size(20.dp))
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountBadge(count: Int) {
+    if (count <= 0) return
+    Text(
+        "$count", color = AppColors.Ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(AppColors.Yellow).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
 /** Pestañas tipo píldora: [ All 8 ]  Active 6   Paused 2 */
 @Composable
 fun PillTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -123,7 +193,7 @@ fun IconBubble(icon: String, color: Color = AppColors.Yellow, size: Dp = 46.dp) 
 fun CategoryGlyph(icon: String, size: Dp = 18.dp, tint: Color = AppColors.Ink) {
     val vector = CategoryIcons.vectorFor(icon)
     if (vector != null) Icon(vector, null, tint = tint, modifier = Modifier.size(size))
-    else Text(icon, fontSize = (size.value * 0.9f).sp)
+    else Text(icon, color = tint, fontSize = (size.value * 0.9f).sp)
 }
 
 @Composable
