@@ -8,8 +8,9 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 object ApkInstaller {
+    /** Almacenamiento interno: otra app no puede cambiar el APK entre la descarga y la instalación. */
     fun updateFile(context: Context): File =
-        File(context.getExternalFilesDir(null), "updates/gastos-casa-update.apk")
+        File(context.cacheDir, "updates/gastos-casa-update.apk")
 
     /** true si el usuario ya permitió a esta app instalar APKs. */
     fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()

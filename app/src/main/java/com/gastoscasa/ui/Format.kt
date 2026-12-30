@@ -50,7 +50,7 @@ fun Throwable.friendly(): String {
     return when {
         "Invalid login credentials" in m -> "Email o contraseña incorrectos"
         "already registered" in m || "already been registered" in m -> "Ese email ya está registrado"
-        "Password should be" in m -> "La contraseña debe tener al menos 6 caracteres"
+        "Password should be" in m -> "La contraseña es demasiado corta (usa al menos 10 caracteres)"
         "Email not confirmed" in m -> "Confirma tu email (o desactiva 'Confirm email' en Supabase)"
         "duplicate key" in m -> "Ya existe un elemento con ese nombre"
         this is java.net.UnknownHostException || "Unable to resolve host" in m -> "Sin conexión a internet"

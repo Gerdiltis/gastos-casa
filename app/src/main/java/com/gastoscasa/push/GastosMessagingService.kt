@@ -52,6 +52,12 @@ object Notifications {
     /** Ruta de navegación a abrir al tocar la notificación (p. ej. "group/<id>"). */
     const val EXTRA_ROUTE = "route"
 
+    private const val UUID = "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+    private val ROUTE = Regex("group/$UUID(/recurring/$UUID/confirm/\\d{4}-\\d{2}-\\d{2})?")
+
+    /** MainActivity es pública y cualquier app puede mandarle una ruta: solo valen las de nuestras notificaciones. */
+    fun safeRoute(route: String?): String? = route?.takeIf { ROUTE.matches(it) }
+
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(CHANNEL, "Gastos del grupo", NotificationManager.IMPORTANCE_HIGH)

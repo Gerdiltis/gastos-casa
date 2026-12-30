@@ -58,6 +58,11 @@ class GroupRepository @Inject constructor(private val supabase: SupabaseClient) 
         supabase.postgrest.rpc("join_group", buildJsonObject { put("p_code", code) })
             .decodeAs<GroupDto>().id
 
+    /** Genera otro código de invitación; el anterior deja de valer. */
+    suspend fun rotateInviteCode(groupId: String) {
+        supabase.postgrest.rpc("rotate_invite_code", buildJsonObject { put("p_group_id", groupId) })
+    }
+
     suspend fun leaveGroup(groupId: String, userId: String) {
         supabase.from("group_members").delete {
             filter { eq("group_id", groupId); eq("user_id", userId) }

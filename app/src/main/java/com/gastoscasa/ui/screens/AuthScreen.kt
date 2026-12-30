@@ -60,7 +60,8 @@ class AuthViewModel @Inject constructor(private val auth: AuthRepository) : View
             !AppConfig.isSupabaseConfigured -> "La app no tiene configurado Supabase (ver README)"
             register && name.isBlank() -> "Escribe tu nombre"
             !email.contains("@") -> "Email no válido"
-            password.length < 6 -> "La contraseña debe tener al menos 6 caracteres"
+            register && password.length < 10 -> "La contraseña debe tener al menos 10 caracteres"
+            password.isEmpty() -> "Escribe tu contraseña"
             else -> null
         }
         if (error != null) { _state.update { it.copy(error = error) }; return }
@@ -104,7 +105,7 @@ fun AuthScreen(vm: AuthViewModel = hiltViewModel()) {
                 if (register) AppTextField(name, { name = it }, "Tu nombre")
                 AppTextField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
                 AppTextField(
-                    password, { password = it }, "Contraseña (mín. 6)",
+                    password, { password = it }, if (tab == 1) "Contraseña (mín. 10)" else "Contraseña",
                     keyboardType = KeyboardType.Password, visual = PasswordVisualTransformation(),
                 )
             }

@@ -188,7 +188,7 @@ private fun CreateJoinDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PillTabs(listOf("Crear", "Con código"), tab, { tab = it; text = "" })
                 if (tab == 0) AppTextField(text, { text = it }, "Nombre (p. ej. Piso Centro)")
-                else AppTextField(text, { text = it.uppercase().take(6) }, "Código de 6 letras")
+                else AppTextField(text, { text = it.uppercase().filter(Char::isLetterOrDigit).take(10) }, "Código de invitación")
                 ErrorBanner(error)
                 if (busy) CircularProgressIndicator(color = AppColors.Ink, modifier = Modifier.height(24.dp))
             }

@@ -1,6 +1,6 @@
 // Envío por FCM HTTP v1 compartido por las Edge Functions.
-import { createClient } from "npm:@supabase/supabase-js@2.49.4";
-import { importPKCS8, SignJWT } from "npm:jose@5.9.6";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
+import { importPKCS8, SignJWT } from "npm:jose@6.3.1";
 
 export const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -10,6 +10,15 @@ const sa = JSON.parse(Deno.env.get("FCM_SERVICE_ACCOUNT") ?? "{}");
 let cached: { token: string; exp: number } | null = null;
 let webhookSecret: string | null = null;
 
+/** Compara sin filtrar por tiempo de respuesta cuántos caracteres coinciden. */
+export function sameSecret(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
 /** El trigger y el cron firman con un secreto que solo existe en Vault. */
 export async function authorized(req: Request): Promise<boolean> {
   if (!webhookSecret) {
@@ -17,7 +26,7 @@ export async function authorized(req: Request): Promise<boolean> {
     if (error) console.log("secret error", error.message);
     webhookSecret = (data as string | null) ?? null;
   }
-  return !!webhookSecret && req.headers.get("x-webhook-secret") === webhookSecret;
+  return !!webhookSecret && sameSecret(req.headers.get("x-webhook-secret") ?? "", webhookSecret);
 }
 
 async function googleToken(): Promise<string> {
@@ -63,7 +72,8 @@ export async function sendToUsers(userIds: string[], data: Record<string, string
     });
     if (r.ok) return { user_id, ok: true };
     const err = await r.text();
-    if (r.status === 404 || err.includes("UNREGISTERED") || err.includes("INVALID_ARGUMENT")) {
+    // INVALID_ARGUMENT también sale si el mensaje es demasiado grande: solo se borra si el token es el malo.
+    if (r.status === 404 || err.includes("UNREGISTERED") || err.includes("registration token is not a valid")) {
       await db.from("device_tokens").delete().eq("token", token);
     }
     console.log("fcm error", user_id, r.status, err.slice(0, 200));

@@ -41,7 +41,8 @@ class AuthRepository @Inject constructor(
 
     suspend fun signOut() {
         push.unregister()
-        supabase.auth.signOut()
+        // Sin red el servidor no responde, pero la sesión de este móvil se borra igualmente.
+        runCatching { supabase.auth.signOut() }.onFailure { supabase.auth.clearSession() }
     }
 
     suspend fun myName(): String? {

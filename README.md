@@ -9,7 +9,7 @@ App Android privada para dividir gastos entre amigos (estilo Splitwise). Se inst
 ## Funcionalidades
 
 - Cuenta por persona. Un usuario puede estar en varios grupos.
-- Crear un grupo, o unirse con un **código de 6 letras** (botón Compartir).
+- Crear un grupo, o unirse con un **código de invitación** (botón Compartir).
 - Gastos con importe, descripción y categoría. La fecha y la hora se guardan automáticamente.
 - Por defecto paga quien introduce el gasto (se puede cambiar). El reparto puede ser entre una persona o entre varias, y los céntimos sobrantes se reparten de uno en uno.
 - Categorías propias de cada grupo (emoji + color).

@@ -146,6 +146,7 @@ class GroupDetailViewModel @Inject constructor(
         }
     }
 
+    fun rotateCode() = action("Código renovado: el anterior ya no vale") { repo.rotateInviteCode(groupId) }
     fun deleteExpense(e: Expense) = action("Gasto eliminado") { repo.deleteExpense(e.id) }
 
     fun resolveRecurring(r: RecurringExpense, accept: Boolean) {
@@ -495,7 +496,7 @@ private fun InfoTabContent(o: Overview, state: GroupDetailState, vm: GroupDetail
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppCard(Modifier.fillMaxWidth(), padding = 20.dp) {
             Text("Código de invitación", color = AppColors.Muted)
-            Text(g.inviteCode, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+            Text(g.inviteCode, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, maxLines = 1)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton("Copiar", { clipboard.setText(AnnotatedString(g.inviteCode)) }, Modifier.weight(1f).background(AppColors.Soft, RoundedCornerShape(50)))
@@ -505,6 +506,7 @@ private fun InfoTabContent(o: Overview, state: GroupDetailState, vm: GroupDetail
                     )
                 }, Modifier.weight(1f))
             }
+            TextButton(onClick = vm::rotateCode, enabled = !state.busy) { Text("Renovar código", color = AppColors.Muted) }
         }
         SectionHeader("Miembros (${g.members.size})")
         g.members.forEach { m ->

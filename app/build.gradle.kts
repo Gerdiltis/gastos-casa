@@ -102,6 +102,7 @@ dependencies {
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    ksp(libs.kotlin.metadata.jvm) // Hilt 2.57 trae una versión que no lee Kotlin 2.4
     implementation(libs.hilt.navigation.compose)
 
     implementation(platform(libs.supabase.bom))

@@ -19,12 +19,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) openRoute.value = intent.getStringExtra(Notifications.EXTRA_ROUTE)
+        if (savedInstanceState == null) openRoute.value = Notifications.safeRoute(intent.getStringExtra(Notifications.EXTRA_ROUTE))
         setContent { GastosTheme { AppRoot(openRoute) } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(Notifications.EXTRA_ROUTE)?.let { openRoute.value = it }
+        Notifications.safeRoute(intent.getStringExtra(Notifications.EXTRA_ROUTE))?.let { openRoute.value = it }
     }
 }

@@ -114,7 +114,7 @@ data class ShoppingItemDto(
 data class ShoppingItemInsert(val group_id: String, val name: String, val added_by: String)
 
 @Serializable
-data class GithubAsset(val name: String, val browser_download_url: String)
+data class GithubAsset(val name: String, val browser_download_url: String, val digest: String? = null)
 
 @Serializable
 data class GithubRelease(
