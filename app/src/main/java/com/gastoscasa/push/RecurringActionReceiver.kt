@@ -20,7 +20,7 @@ class RecurringActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
-        val date = intent.getStringExtra(EXTRA_DATE)?.let(LocalDate::parse) ?: return
+        val date = intent.getStringExtra(EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return
         val accept = intent.getBooleanExtra(EXTRA_ACCEPT, false)
         val notification = intent.getIntExtra(EXTRA_NOTIFICATION, 0)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "Gastos Casa"

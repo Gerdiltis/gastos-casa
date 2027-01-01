@@ -82,6 +82,8 @@ import com.gastoscasa.ui.components.TopBar
 import com.gastoscasa.ui.friendly
 import com.gastoscasa.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,15 +121,27 @@ class GroupDetailViewModel @Inject constructor(
     private val _state = MutableStateFlow(GroupDetailState())
     val state = _state.asStateFlow()
 
-    init {
-        // Tiempo real: si otro miembro añade o borra un gasto, recargamos.
-        viewModelScope.launch { runCatching { repo.observeExpenses(groupId) { refresh() } } }
+    private var loadJob: Job? = null
+    private var watchJob: Job? = null
+
+    /**
+     * Al entrar y al volver a primer plano: recarga y renueva el tiempo real (si otro miembro añade o
+     * borra un gasto, recargamos). En segundo plano la conexión se corta y se pierden avisos.
+     */
+    fun start() {
+        refresh()
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            runCatching { auth.awaitReady(); repo.observeExpenses(groupId) { refresh() } }
+        }
     }
 
     fun refresh(pull: Boolean = false) {
-        viewModelScope.launch {
+        loadJob?.cancel() // una respuesta antigua no debe pisar a la nueva
+        loadJob = viewModelScope.launch {
             _state.update { it.copy(refreshing = pull) }
             runCatching {
+                auth.awaitReady()
                 val group = async { repo.group(groupId) }
                 val expenses = async { repo.expenses(groupId) }
                 val categories = async { repo.categories(groupId) }
@@ -135,11 +149,12 @@ class GroupDetailViewModel @Inject constructor(
                 val g = group.await() ?: error("Ya no perteneces a este grupo")
                 Overview(auth.currentUserId.orEmpty(), "", listOf(g), expenses.await(), categories.await()) to recurring.await()
             }.onSuccess { (d, r) -> _state.update { it.copy(loading = false, refreshing = false, data = d, recurring = r, error = null) } }
-                .onFailure { e -> _state.update { it.copy(loading = false, refreshing = false, error = e.friendly()) } }
+                .onFailure { e -> if (e !is CancellationException) _state.update { it.copy(loading = false, refreshing = false, error = e.friendly()) } }
         }
     }
 
     private fun action(success: String? = null, after: () -> Unit = {}, block: suspend () -> Unit) {
+        if (_state.value.busy) return // doble toque: no repetir la operación
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null, message = null) }
             runCatching { block() }
@@ -200,7 +215,7 @@ fun GroupDetailScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(0) }
-    LaunchedEffect(Unit) { vm.refresh() }
+    RefreshOnStart { vm.start() }
     LaunchedEffect(state.message) { if (state.message != null) { kotlinx.coroutines.delay(2500); vm.consumeMessage() } }
     val o = state.data
     val g = state.group
@@ -442,11 +457,35 @@ private fun LazyListScope.categoriesTab(o: Overview, state: GroupDetailState, vm
                     Text(c.name, style = MaterialTheme.typography.titleMedium)
                     Text("$uses gastos", style = MaterialTheme.typography.labelMedium, color = AppColors.Muted)
                 }
-                IconButton(onClick = { vm.deleteCategory(c.id) }, enabled = !state.busy) {
-                    Icon(Icons.Default.Delete, "Eliminar", tint = AppColors.Muted)
-                }
+                DeleteCategoryButton(c.name, uses, !state.busy) { vm.deleteCategory(c.id) }
             }
         }
+    }
+}
+
+@Composable
+private fun DeleteCategoryButton(name: String, uses: Int, enabled: Boolean, onDelete: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    IconButton(onClick = { confirm = true }, enabled = enabled) {
+        Icon(Icons.Default.Delete, "Eliminar", tint = AppColors.Muted)
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = AppColors.Card,
+            title = { Text("¿Eliminar «$name»?") },
+            text = {
+                Text(
+                    when (uses) {
+                        0 -> "Ningún gasto la usa."
+                        1 -> "1 gasto se quedará sin categoría. No se puede deshacer."
+                        else -> "$uses gastos se quedarán sin categoría. No se puede deshacer."
+                    },
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirm = false; onDelete() }) { Text("Eliminar", color = AppColors.Red) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar", color = AppColors.Muted) } },
+        )
     }
 }
 

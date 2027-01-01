@@ -102,7 +102,8 @@ dependencies {
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    ksp(libs.kotlin.metadata.jvm) // Hilt 2.57 trae una versión que no lee Kotlin 2.4
+    ksp(libs.kotlin.metadata.jvm) // Hilt 2.58 trae una versión que no lee Kotlin 2.4
+    constraints { ksp("com.google.guava:guava:33.7.2-jre") } // versión parcheada; solo se usa al compilar
     implementation(libs.hilt.navigation.compose)
 
     implementation(platform(libs.supabase.bom))

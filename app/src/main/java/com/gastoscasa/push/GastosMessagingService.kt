@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -56,7 +57,9 @@ object Notifications {
     private val ROUTE = Regex("group/$UUID(/recurring/$UUID/confirm/\\d{4}-\\d{2}-\\d{2})?")
 
     /** MainActivity es pública y cualquier app puede mandarle una ruta: solo valen las de nuestras notificaciones. */
-    fun safeRoute(route: String?): String? = route?.takeIf { ROUTE.matches(it) }
+    fun safeRoute(route: String?): String? = route?.takeIf { r ->
+        ROUTE.matches(r) && ("/confirm/" !in r || runCatching { LocalDate.parse(r.substringAfterLast('/')) }.isSuccess)
+    }
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -98,7 +98,7 @@ class ShoppingViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
-            runCatching { groupsRepo.myGroups() }
+            runCatching { auth.awaitReady(); groupsRepo.myGroups() }
                 .onSuccess { groups ->
                     val keep = (_state.value.groupId ?: savedState.get<String>(KEY)).takeIf { id -> groups.any { it.id == id } }
                     _state.update { it.copy(groups = groups, error = null) }
@@ -158,7 +158,7 @@ class ShoppingViewModel @Inject constructor(
 @Composable
 fun ShoppingScreen(onSeeGroups: () -> Unit, vm: ShoppingViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.load() }
+    RefreshOnStart { vm.load() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }

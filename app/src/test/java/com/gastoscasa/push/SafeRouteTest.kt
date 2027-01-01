@@ -15,4 +15,8 @@ class SafeRouteTest {
         listOf(null, "", "settings", "no-existe", "group/1", "group/$id/new", "group/$id/../settings", "x/group/$id", "group/$id\n")
             .forEach { assertNull(Notifications.safeRoute(it)) }
     }
+
+    @Test fun rejectsImpossibleDates() {
+        listOf("2026-99-99", "2026-02-30").forEach { assertNull(Notifications.safeRoute("group/$id/recurring/$id/confirm/$it")) }
+    }
 }

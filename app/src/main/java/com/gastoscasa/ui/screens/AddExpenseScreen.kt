@@ -95,6 +95,9 @@ data class AddExpenseState(
     val recurring: RecurringExpense? = null,
 )
 
+/** Quien dejó el grupo no puede entrar en el reparto: se queda fuera al editar. */
+internal fun stillMembers(people: List<String>, members: List<String>): Set<String> = people.filter { it in members }.toSet()
+
 /** Para qué se usa el formulario. */
 enum class ExpenseFormMode { NEW, EDIT_EXPENSE, EDIT_RECURRING, CONFIRM_OCCURRENCE }
 
@@ -109,7 +112,7 @@ class AddExpenseViewModel @Inject constructor(
     /** Si viene, estamos editando ese gasto en vez de crear uno nuevo. */
     val expenseId: String? = savedState["expenseId"]
     val recurringId: String? = savedState["recurringId"]
-    val occurrenceDate: LocalDate? = savedState.get<String>("date")?.let(LocalDate::parse)
+    val occurrenceDate: LocalDate? = savedState.get<String>("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val mode: ExpenseFormMode = when {
         expenseId != null -> ExpenseFormMode.EDIT_EXPENSE
         recurringId != null && occurrenceDate != null -> ExpenseFormMode.CONFIRM_OCCURRENCE
@@ -142,17 +145,21 @@ class AddExpenseViewModel @Inject constructor(
                 val g = async { repo.group(groupId) }
                 val c = async { repo.categories(groupId) }
                 val e = async { expenseId?.let { repo.expense(it) } }
-                val r = recurringId?.let { recurringRepo.get(it) }
+                val r = recurringId?.let { recurringRepo.get(it) ?: error("Este gasto recurrente ya no existe") }
                 if (r != null) _state.update { it.copy(recurring = r) }
-                Triple(g.await(), c.await(), e.await())
+                val group = g.await() ?: error("Ya no perteneces a este grupo")
+                val expense = e.await()
+                if (expenseId != null && expense == null) error("Este gasto ya no existe")
+                Triple(group, c.await(), expense)
             }.onSuccess { (g, cats, e) ->
+                val members = g.members.map { it.userId }
                 val r = _state.value.recurring
                 _state.update {
                     if (r != null) {
                         it.copy(
                             loading = false, group = g, categories = cats,
                             description = r.description, amount = Money.toInput(r.amountCents),
-                            categoryId = r.categoryId, paidBy = r.paidBy, participants = r.participants.toSet(),
+                            categoryId = r.categoryId, paidBy = r.paidBy, participants = stillMembers(r.participants, members),
                             repeat = true, frequency = r.frequency, startDate = r.startDate, endDate = r.endDate,
                         )
                     } else if (e != null) {
@@ -160,13 +167,13 @@ class AddExpenseViewModel @Inject constructor(
                             loading = false, group = g, categories = cats,
                             description = e.description, amount = Money.toInput(e.amountCents),
                             categoryId = e.categoryId, paidBy = e.paidBy,
-                            participants = e.splits.filter { s -> s.shareCents > 0 }.map { s -> s.userId }.toSet(),
+                            participants = stillMembers(e.splits.filter { s -> s.shareCents > 0 }.map { s -> s.userId }, members),
                         )
                     } else {
                         it.copy(
                             loading = false, group = g, categories = cats,
                             // Por defecto: pagas tú y se reparte entre todos.
-                            participants = g?.members?.map { m -> m.userId }?.toSet().orEmpty(),
+                            participants = members.toSet(),
                         )
                     }
                 }
@@ -191,12 +198,14 @@ class AddExpenseViewModel @Inject constructor(
 
     fun save(onDone: () -> Unit) {
         val s = _state.value
+        if (s.saving) return // doble toque: no guardar dos veces
         val g = s.group ?: return
         val cents = Money.parse(s.amount)
         val error = when {
             s.description.isBlank() -> "Escribe una descripción"
             cents == null -> "Importe no válido"
             s.participants.isEmpty() -> "Elige al menos una persona"
+            mode != ExpenseFormMode.CONFIRM_OCCURRENCE && g.members.none { it.userId == s.paidBy } -> "Elige quién ha pagado: esa persona ya no está en el grupo"
             else -> null
         }
             ?: if (s.repeat && mode != ExpenseFormMode.CONFIRM_OCCURRENCE) {
@@ -250,6 +259,10 @@ fun AddExpenseScreen(onBack: () -> Unit, vm: AddExpenseViewModel = hiltViewModel
         )
         if (s.loading) {
             Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = AppColors.Ink) }
+            return@Column
+        }
+        if (g == null) { // no se pudo cargar: sin datos no hay formulario que enseñar
+            ErrorBanner(s.error, Modifier.padding(horizontal = 20.dp))
             return@Column
         }
         Column(

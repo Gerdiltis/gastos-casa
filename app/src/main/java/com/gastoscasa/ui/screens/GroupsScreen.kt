@@ -88,7 +88,7 @@ fun GroupsScreen(onOpenGroup: (String) -> Unit, vm: GroupsViewModel = hiltViewMo
     val state by vm.state.collectAsStateWithLifecycle()
     val dialogError by vm.dialogError.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
+    RefreshOnStart { vm.refresh() }
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(0) }
     var showDialog by remember { mutableStateOf(false) }

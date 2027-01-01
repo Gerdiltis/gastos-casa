@@ -32,6 +32,7 @@ class LoadOverview @Inject constructor(
     private val repo: GroupRepository,
 ) {
     suspend operator fun invoke(): Overview = coroutineScope {
+        auth.awaitReady()
         val me = auth.currentUserId ?: error("No autenticado")
         val groups = async { repo.myGroups() }
         val expenses = async { repo.expenses() }

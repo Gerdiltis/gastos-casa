@@ -22,6 +22,9 @@ class AuthRepository @Inject constructor(
     val currentUserId: String? get() = supabase.auth.currentUserOrNull()?.id
     val currentEmail: String? get() = supabase.auth.currentUserOrNull()?.email
 
+    /** Al volver de segundo plano Supabase recarga la sesión: hay que esperarla antes de pedir datos. */
+    suspend fun awaitReady() = supabase.auth.awaitInitialization()
+
     suspend fun signIn(email: String, password: String) {
         supabase.auth.signInWith(Email) {
             this.email = email.trim()

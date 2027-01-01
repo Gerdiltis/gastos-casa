@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -49,10 +50,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 enum class Session { Loading, LoggedOut, LoggedIn }
+
+/**
+ * Supabase vuelve a "inicializando" cada vez que la app pasa a segundo plano. Si ya había sesión se mantiene:
+ * volver a Loading desmontaría la navegación y se perdería lo que se estuviera escribiendo.
+ */
+internal fun nextSession(previous: Session, new: Session): Session =
+    if (new == Session.Loading && previous == Session.LoggedIn) previous else new
 
 @HiltViewModel
 class SessionViewModel @Inject constructor(auth: AuthRepository, private val push: PushRepository) : ViewModel() {
@@ -66,7 +75,7 @@ class SessionViewModel @Inject constructor(auth: AuthRepository, private val pus
             is SessionStatus.RefreshFailure -> Session.LoggedIn // sin red: mantenemos la sesión
             else -> Session.Loading
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, Session.Loading)
+    }.runningFold(Session.Loading, ::nextSession).stateIn(viewModelScope, SharingStarted.Eagerly, Session.Loading)
 }
 
 @Composable
@@ -94,7 +103,11 @@ private fun MainNav(updateVm: UpdateViewModel, openGroup: MutableStateFlow<Strin
     NotificationSetup(sessionVm)
     val pendingGroup by openGroup.collectAsStateWithLifecycle()
     LaunchedEffect(pendingGroup) {
-        pendingGroup?.let { route -> nav.navigate(route) { launchSingleTop = true }; openGroup.value = null }
+        pendingGroup?.let { route ->
+            // No se usa launchSingleTop: reutilizaría la pantalla abierta aunque el aviso sea de otro grupo.
+            if (nav.currentBackStackEntry?.currentPath() != route) nav.navigate(route)
+            openGroup.value = null
+        }
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -146,6 +159,10 @@ private fun NotificationSetup(sessionVm: SessionViewModel) {
         if (granted) sessionVm.registerPush() else launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }
+
+/** Ruta abierta con sus valores: "group/{groupId}" -> "group/<id>". */
+private fun NavBackStackEntry.currentPath(): String? =
+    destination.route?.replace(Regex("\\{(\\w+)\\}")) { arguments?.getString(it.groupValues[1]).orEmpty() }
 
 private fun androidx.navigation.NavController.navigateTab(route: String) {
     navigate(route) {

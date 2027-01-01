@@ -57,6 +57,8 @@ import com.gastoscasa.ui.components.StatChip
 import com.gastoscasa.ui.friendly
 import com.gastoscasa.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -76,12 +78,15 @@ abstract class OverviewViewModel(private val load: LoadOverview) : ViewModel() {
     protected val _state = MutableStateFlow(OverviewState())
     val state = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+
     fun refresh(pull: Boolean = false) {
-        viewModelScope.launch {
+        loadJob?.cancel() // una respuesta antigua no debe pisar a la nueva
+        loadJob = viewModelScope.launch {
             _state.update { it.copy(refreshing = pull, loading = it.data == null) }
             runCatching { load() }
                 .onSuccess { d -> _state.update { OverviewState(loading = false, data = d) } }
-                .onFailure { e -> _state.update { it.copy(loading = false, refreshing = false, error = e.friendly()) } }
+                .onFailure { e -> if (e !is CancellationException) _state.update { it.copy(loading = false, refreshing = false, error = e.friendly()) } }
         }
     }
 }
@@ -100,7 +105,7 @@ fun categorySlices(o: Overview, list: List<Expense>, stats: Stats): List<Triple<
 @Composable
 fun HomeScreen(onOpenGroup: (String) -> Unit, onSeeGroups: () -> Unit, vm: HomeViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
+    RefreshOnStart { vm.refresh() }
     val o = state.data
 
     PullToRefreshBox(state.refreshing, { vm.refresh(pull = true) }, Modifier.fillMaxSize()) {

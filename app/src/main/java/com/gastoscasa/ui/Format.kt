@@ -40,6 +40,8 @@ private val knownServerErrors = listOf(
     "No se puede editar un gasto archivado", "Importe no válido",
     "Solo quien creó la recurrencia puede confirmarla", "Solo quien creó la recurrencia puede cambiarla",
     "Solo quien creó la recurrencia puede detenerla", "Esta repetición ya se resolvió", "Aún no toca esta repetición",
+    "Tienes un saldo pendiente: sáldalo antes de salir",
+    "Alguien de esta recurrencia ya no está en el grupo: edítala antes de apuntarla", "Escribe una descripción",
     "La fecha de fin debe ser posterior al inicio", "El inicio no puede ser anterior a hoy", "Frecuencia no válida",
 )
 
@@ -52,8 +54,12 @@ fun Throwable.friendly(): String {
         "already registered" in m || "already been registered" in m -> "Ese email ya está registrado"
         "Password should be" in m -> "La contraseña es demasiado corta (usa al menos 10 caracteres)"
         "Email not confirmed" in m -> "Confirma tu email (o desactiva 'Confirm email' en Supabase)"
+        "amount_max" in m -> "El importe es demasiado alto"
+        "recurring_max_span" in m -> "La fecha de fin está demasiado lejos (máximo 50 años)"
         "duplicate key" in m -> "Ya existe un elemento con ese nombre"
         this is java.net.UnknownHostException || "Unable to resolve host" in m -> "Sin conexión a internet"
+        "timeout" in m.lowercase() || "timed out" in m.lowercase() -> "El servidor tarda demasiado. Inténtalo de nuevo"
+        this is java.io.IOException && ("connect" in m.lowercase() || "reset" in m.lowercase()) -> "No hay conexión con el servidor"
         else -> m.lineSequence().firstOrNull { it.isNotBlank() }?.take(160) ?: "Error inesperado"
     }
 }

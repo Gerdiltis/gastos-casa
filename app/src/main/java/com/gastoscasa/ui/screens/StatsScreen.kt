@@ -66,7 +66,7 @@ class StatsViewModel @Inject constructor(load: LoadOverview) : OverviewViewModel
 @Composable
 fun StatsScreen(vm: StatsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
+    RefreshOnStart { vm.refresh() }
     var groupFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var scopeTab by rememberSaveable { mutableIntStateOf(0) }
     var periodTab by rememberSaveable { mutableIntStateOf(0) }

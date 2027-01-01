@@ -42,7 +42,7 @@ class ShoppingRepository @Inject constructor(private val supabase: SupabaseClien
      * filtra los DELETE; quien llama vuelve a cargar la lista del grupo que está viendo.
      */
     suspend fun observe(groupId: String, onChange: () -> Unit) = coroutineScope {
-        val channel = supabase.channel("shopping-$groupId")
+        val channel = supabase.channel(channelName("shopping", groupId))
         val changes = channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "shopping_items" }
         val job = launch { changes.collect { onChange() } }
         try {

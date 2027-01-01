@@ -14,7 +14,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gastoscasa.ui.theme.AppColors
+
+/** Carga al entrar en la pantalla y cada vez que la app vuelve a primer plano. */
+@Composable
+fun RefreshOnStart(refresh: () -> Unit) = LifecycleEventEffect(Lifecycle.Event.ON_START) { refresh() }
 
 @Composable
 fun AppTextField(

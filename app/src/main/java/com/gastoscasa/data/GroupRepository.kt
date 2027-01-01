@@ -10,7 +10,6 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
-import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
@@ -37,7 +36,11 @@ class GroupRepository @Inject constructor(private val supabase: SupabaseClient) 
             .decodeList<GroupDto>()
         if (groups.isEmpty()) return emptyList()
         val members = supabase.from("group_members")
-            .select(Columns.raw("group_id,user_id,profiles(display_name)"))
+            .select(Columns.raw("group_id,user_id,profiles(display_name)")) {
+                // Orden estable: decide a quién le toca el céntimo sobrante.
+                order("joined_at", Order.ASCENDING)
+                order("user_id", Order.ASCENDING)
+            }
             .decodeList<MemberDto>()
             .groupBy { it.group_id }
         return groups.map { g ->
@@ -91,11 +94,15 @@ class GroupRepository @Inject constructor(private val supabase: SupabaseClient) 
 
     // ---------- Gastos ----------
 
-    suspend fun expenses(groupId: String? = null): List<Expense> =
+    /** Todos los gastos. Supabase devuelve como mucho 1.000 filas por petición, así que se piden por páginas. */
+    suspend fun expenses(groupId: String? = null): List<Expense> = loadPages { from, to ->
         supabase.from("expenses").select(expenseColumns) {
             if (groupId != null) filter { eq("group_id", groupId) }
             order("created_at", Order.DESCENDING)
-        }.decodeList<ExpenseDto>().map { it.toDomain() }
+            order("id", Order.ASCENDING) // desempate: sin él, una fila podría saltar de página
+            range(from, to)
+        }.decodeList<ExpenseDto>()
+    }.distinctBy { it.id }.map { it.toDomain() }
 
     suspend fun addExpense(
         groupId: String,
@@ -155,12 +162,14 @@ class GroupRepository @Inject constructor(private val supabase: SupabaseClient) 
         supabase.postgrest.rpc("archive_group_expenses", buildJsonObject { put("p_group_id", groupId) })
     }
 
-    /** Escucha cambios en los gastos del grupo hasta que se cancele la corrutina. */
+    /**
+     * Escucha cambios en los gastos hasta que se cancele la corrutina. Sin filtro por grupo porque
+     * Supabase no filtra los DELETE (no llegarían los borrados); quien llama recarga su grupo.
+     */
     suspend fun observeExpenses(groupId: String, onChange: () -> Unit) = coroutineScope {
-        val channel = supabase.channel("expenses-$groupId")
+        val channel = supabase.channel(channelName("expenses", groupId))
         val changes = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
             table = "expenses"
-            filter("group_id", FilterOperator.EQ, groupId)
         }
         val job = launch { changes.collect { onChange() } }
         try {
